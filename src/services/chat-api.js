@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { getInitials, pickAvatarColor } from '@/utils/user-display';
+
 const STORAGE_KEYS = {
   CONVERSATIONS: 'textify:conversations:v1',
   MESSAGES: 'textify:messages:v1',
@@ -8,15 +10,6 @@ const STORAGE_KEYS = {
 };
 
 const REMOTE_USERS_URL = 'https://jsonplaceholder.typicode.com/users';
-const AVATAR_PALETTE = ['#0EA5E9', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899'];
-
-function getInitials(name) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return name.slice(0, 2).toUpperCase();
-}
 
 /**
  * Fetches remote contacts from JSONPlaceholder with a timeout.
@@ -38,7 +31,7 @@ export async function fetchRemoteContacts({ timeoutMs = 6000 } = {}) {
       name: user.name,
       handle: `@${user.username.toLowerCase()}`,
       initials: getInitials(user.name),
-      avatarColor: AVATAR_PALETTE[index % AVATAR_PALETTE.length],
+      avatarColor: pickAvatarColor(user.name, index),
       status: index % 2 === 0 ? 'online' : 'offline',
       lastSeen: index % 2 === 0 ? 'Active now' : 'Last seen recently',
     }));

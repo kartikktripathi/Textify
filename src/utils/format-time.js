@@ -1,3 +1,5 @@
+const MS_PER_DAY = 86400000;
+
 /**
  * Formats an ISO timestamp for conversation list previews (e.g., "10:42 AM", "Yesterday", "Nov 25").
  */
@@ -5,7 +7,10 @@ export function formatConversationTime(isoString) {
   if (!isoString) return '';
   const date = new Date(isoString);
   const now = new Date();
-  const diffDays = Math.floor((now.setHours(0, 0, 0, 0) - new Date(date).setHours(0, 0, 0, 0)) / 86400000);
+
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dateMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const diffDays = Math.floor((todayMidnight - dateMidnight) / MS_PER_DAY);
 
   if (diffDays === 0) {
     return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
