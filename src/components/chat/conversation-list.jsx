@@ -26,18 +26,28 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
     filterMode,
     connectionStatus,
     isLoadingConversations,
+    error,
     setSearchQuery,
     setFilterMode,
+    toggleConnectionStatus,
+    refreshConversations,
   } = useChat();
 
   const renderItem = ({ item }) => {
     const messages = messagesByConversation[item.id] ?? [];
     const lastMessage = messages[messages.length - 1];
     const isSelected = item.id === activeConversationId;
+    const previewText = item.isTyping
+      ? 'typing...'
+      : lastMessage?.text
+        ? lastMessage.text
+        : lastMessage?.media
+          ? 'Photo attachment'
+          : 'No messages yet';
 
     return (
       <Pressable
-        onPress={() => onSelectConversation(item.id)}
+        onPress={() => onSelectConversation(item)}
         style={({ pressed }) => [
           styles.row,
           {
@@ -74,9 +84,7 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
               themeColor={item.isTyping ? 'primary' : 'textSecondary'}
               numberOfLines={1}
               style={styles.preview}>
-              {item.isTyping
-                ? 'typing...'
-                : lastMessage?.text ?? 'No messages yet'}
+              {previewText}
             </ThemedText>
 
             {item.unreadCount > 0 && (
@@ -99,7 +107,9 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
           <ThemedText type="subtitle" style={styles.headerTitle}>
             Textify
           </ThemedText>
-          <View
+          <Pressable
+            onPress={toggleConnectionStatus}
+            accessibilityLabel="Toggle online or offline mode"
             style={[
               styles.connectionPill,
               { backgroundColor: theme.backgroundElement },
@@ -109,18 +119,17 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
                 styles.connectionDot,
                 {
                   backgroundColor:
-                    connectionStatus === 'connected'
-                      ? theme.online
-                      : connectionStatus === 'connecting'
-                        ? '#F59E0B'
-                        : theme.danger,
+                    connectionStatus === 'connected' ? theme.online : theme.danger,
                 },
               ]}
             />
-            <ThemedText type="small" themeColor="textSecondary" style={styles.connectionLabel}>
-              {connectionStatus}
+            <ThemedText
+              type="small"
+              themeColor="textSecondary"
+              style={styles.connectionLabel}>
+              {connectionStatus === 'connected' ? 'Online' : 'Offline'}
             </ThemedText>
-          </View>
+          </Pressable>
         </View>
 
         <Pressable
@@ -137,6 +146,32 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
           />
         </Pressable>
       </View>
+
+      {error && (
+        <View
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: theme.backgroundElement,
+              borderBottomColor: theme.border,
+            },
+          ]}>
+          <ThemedText
+            type="small"
+            style={[styles.errorText, { color: theme.danger }]}>
+            {error}
+          </ThemedText>
+          <Pressable
+            onPress={() => refreshConversations()}
+            style={[styles.retryButton, { backgroundColor: theme.primary }]}>
+            <ThemedText
+              type="small"
+              style={[styles.retryText, { color: theme.primaryText }]}>
+              Retry
+            </ThemedText>
+          </Pressable>
+        </View>
+      )}
 
       <View style={styles.controls}>
         <View
@@ -200,12 +235,20 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
       {isLoadingConversations ? (
         <View style={styles.centerState}>
           <ActivityIndicator color={theme.primary} />
+          <ThemedText
+            type="small"
+            themeColor="textSecondary"
+            style={styles.loadingText}>
+            Syncing conversations...
+          </ThemedText>
         </View>
       ) : (
         <FlatList
           data={filteredConversations}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
+          refreshing={isLoadingConversations}
+          onRefresh={() => refreshConversations()}
           contentContainerStyle={
             filteredConversations.length === 0 ? styles.emptyContainer : styles.listContent
           }
@@ -258,7 +301,6 @@ const styles = StyleSheet.create({
   },
   connectionLabel: {
     fontSize: 11,
-    textTransform: 'capitalize',
   },
   newChatButton: {
     width: 36,
@@ -266,6 +308,29 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  retryButton: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  retryText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   controls: {
     padding: Spacing.three,
@@ -304,6 +369,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.four,
+    gap: Spacing.two,
+  },
+  loadingText: {
+    marginTop: Spacing.one,
   },
   row: {
     flexDirection: 'row',
