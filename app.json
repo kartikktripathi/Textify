@@ -19,7 +19,15 @@
         {
           "backgroundColor": "#208AEF"
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Textify needs access to your photo library so you can preview and share images in chat.",
+          "cameraPermission": "Textify needs access to your camera so you can take and preview photos to send in chat."
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "reactCompiler": true
