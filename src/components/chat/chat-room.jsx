@@ -15,29 +15,13 @@ import {
 } from 'react-native';
 
 import { Avatar } from '@/components/chat/avatar';
+import { ConnectionStatusPill } from '@/components/chat/connection-status-pill';
+import { MessageBubble } from '@/components/chat/message-bubble';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useChat } from '@/context/chat-context';
 import { useTheme } from '@/hooks/use-theme';
-import { formatMessageTime } from '@/utils/format-time';
-
-function getStatusLabel(status) {
-  switch (status) {
-    case 'sending':
-      return 'Sending...';
-    case 'sent':
-      return 'Sent';
-    case 'delivered':
-      return 'Delivered';
-    case 'read':
-      return 'Read';
-    case 'failed':
-      return 'Failed · Tap to retry';
-    default:
-      return '';
-  }
-}
 
 export function ChatRoom({ conversationId, initialName, onBack }) {
   const theme = useTheme();
@@ -63,12 +47,11 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
   const draft = draftsByConversation[conversationId] ?? '';
 
   useEffect(() => {
-    if (messages.length > 0) {
-      const timer = setTimeout(() => {
-        listRef.current?.scrollToEnd({ animated: true });
-      }, 50);
-      return () => clearTimeout(timer);
-    }
+    if (messages.length === 0) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToEnd({ animated: true });
+    }, 50);
+    return () => clearTimeout(timer);
   }, [messages.length, conversationId]);
 
   if (!conversation) {
@@ -88,26 +71,23 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
     setPermissionNotice(null);
 
     try {
-      const permission =
-        source === 'camera'
-          ? await ImagePicker.requestCameraPermissionsAsync()
-          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      const isCamera = source === 'camera';
+      const permission = isCamera
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
         setPermissionNotice({
-          message:
-            source === 'camera'
-              ? 'Camera permission is required to take photos. You can enable it in Settings.'
-              : 'Photo library permission is required to attach images. You can enable it in Settings.',
-          canAskAgain: permission.canAskAgain,
+          message: isCamera
+            ? 'Camera permission is required to take photos. You can enable it in Settings.'
+            : 'Photo library permission is required to attach images. You can enable it in Settings.',
         });
         return;
       }
 
-      const launcher =
-        source === 'camera'
-          ? ImagePicker.launchCameraAsync
-          : ImagePicker.launchImageLibraryAsync;
+      const launcher = isCamera
+        ? ImagePicker.launchCameraAsync
+        : ImagePicker.launchImageLibraryAsync;
 
       const result = await launcher({
         mediaTypes: ['images'],
@@ -126,7 +106,6 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
     } catch (err) {
       setPermissionNotice({
         message: err?.message || 'Unable to open media picker on this device.',
-        canAskAgain: false,
       });
     }
   };
@@ -140,96 +119,6 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
 
   const canSend = Boolean(draft.trim() || pendingMedia);
 
-  const renderMessage = ({ item }) => {
-    const isMine = item.senderId === currentUser.id;
-    const isFailed = item.status === 'failed';
-    const mediaUri = item.media?.localUri || item.media?.remoteUrl;
-
-    return (
-      <View
-        style={[
-          styles.messageRow,
-          isMine ? styles.messageRowMine : styles.messageRowTheirs,
-        ]}>
-        <Pressable
-          disabled={!isFailed}
-          onPress={() => retryMessage(conversation.id, item.id)}
-          style={[
-            styles.bubble,
-            isMine
-              ? { backgroundColor: theme.bubbleOutgoing, borderBottomRightRadius: 4 }
-              : { backgroundColor: theme.bubbleIncoming, borderBottomLeftRadius: 4 },
-            isFailed && { borderWidth: 1, borderColor: theme.danger },
-          ]}>
-          {mediaUri && (
-            <View style={styles.mediaWrapper}>
-              <Image
-                source={{ uri: mediaUri }}
-                style={styles.messageImage}
-                contentFit="cover"
-              />
-              {item.media?.uploadStatus && (
-                <ThemedText
-                  style={[
-                    styles.mediaTag,
-                    {
-                      color: isMine
-                        ? 'rgba(255,255,255,0.85)'
-                        : theme.textSecondary,
-                    },
-                  ]}>
-                  {item.media.uploadStatus === 'uploaded'
-                    ? 'Synced media'
-                    : item.media.uploadStatus === 'failed'
-                      ? 'Local only · Upload failed'
-                      : 'Uploading local photo...'}
-                </ThemedText>
-              )}
-            </View>
-          )}
-
-          {Boolean(item.text) && (
-            <ThemedText
-              type="default"
-              style={[
-                styles.bubbleText,
-                { color: isMine ? theme.primaryText : theme.text },
-              ]}>
-              {item.text}
-            </ThemedText>
-          )}
-
-          <View style={styles.bubbleMeta}>
-            <ThemedText
-              style={[
-                styles.timestamp,
-                {
-                  color: isMine
-                    ? 'rgba(255,255,255,0.75)'
-                    : theme.textSecondary,
-                },
-              ]}>
-              {formatMessageTime(item.createdAt)}
-            </ThemedText>
-            {isMine && (
-              <ThemedText
-                style={[
-                  styles.statusText,
-                  {
-                    color: isFailed
-                      ? theme.danger
-                      : 'rgba(255,255,255,0.8)',
-                  },
-                ]}>
-                {getStatusLabel(item.status)}
-              </ThemedText>
-            )}
-          </View>
-        </Pressable>
-      </View>
-    );
-  };
-
   return (
     <KeyboardAvoidingView
       style={styles.flex}
@@ -240,6 +129,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
           {onBack && (
             <Pressable
               onPress={onBack}
+              accessibilityRole="button"
               accessibilityLabel="Back to conversations"
               style={styles.backButton}>
               <SymbolView
@@ -271,26 +161,10 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
             </ThemedText>
           </View>
 
-          <Pressable
-            onPress={toggleConnectionStatus}
-            accessibilityLabel="Toggle connection status"
-            style={[
-              styles.connectionPill,
-              { backgroundColor: theme.backgroundElement },
-            ]}>
-            <View
-              style={[
-                styles.connectionDot,
-                {
-                  backgroundColor:
-                    connectionStatus === 'connected' ? theme.online : theme.danger,
-                },
-              ]}
-            />
-            <ThemedText type="small" themeColor="textSecondary" style={styles.connectionText}>
-              {connectionStatus === 'connected' ? 'Online' : 'Offline'}
-            </ThemedText>
-          </Pressable>
+          <ConnectionStatusPill
+            connectionStatus={connectionStatus}
+            onToggle={toggleConnectionStatus}
+          />
         </View>
 
         {permissionNotice && (
@@ -311,6 +185,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
               {Platform.OS !== 'web' && (
                 <Pressable
                   onPress={() => Linking.openSettings()}
+                  accessibilityRole="button"
                   style={[styles.noticeBtn, { backgroundColor: theme.primary }]}>
                   <ThemedText
                     type="small"
@@ -321,6 +196,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
               )}
               <Pressable
                 onPress={() => setPermissionNotice(null)}
+                accessibilityRole="button"
                 style={styles.noticeDismiss}>
                 <ThemedText type="small" themeColor="textSecondary">
                   Dismiss
@@ -339,7 +215,13 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
             ref={listRef}
             data={messages}
             keyExtractor={(item) => item.id}
-            renderItem={renderMessage}
+            renderItem={({ item }) => (
+              <MessageBubble
+                message={item}
+                isMine={item.senderId === currentUser.id}
+                onRetry={() => retryMessage(conversation.id, item.id)}
+              />
+            )}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={
               messages.length === 0 ? styles.emptyList : styles.messagesContent
@@ -378,6 +260,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
             </View>
             <Pressable
               onPress={() => setPendingMedia(null)}
+              accessibilityRole="button"
               accessibilityLabel="Remove attached photo"
               style={styles.removePreviewBtn}>
               <SymbolView
@@ -399,6 +282,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
           ]}>
           <Pressable
             onPress={() => pickMedia('library')}
+            accessibilityRole="button"
             accessibilityLabel="Attach photo from library"
             style={[
               styles.mediaButton,
@@ -413,6 +297,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
 
           <Pressable
             onPress={() => pickMedia('camera')}
+            accessibilityRole="button"
             accessibilityLabel="Take a photo with camera"
             style={[
               styles.mediaButton,
@@ -454,6 +339,7 @@ export function ChatRoom({ conversationId, initialName, onBack }) {
           <Pressable
             onPress={handleSend}
             disabled={!canSend}
+            accessibilityRole="button"
             accessibilityLabel="Send message"
             style={({ pressed }) => [
               styles.sendButton,
@@ -501,22 +387,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  connectionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  connectionDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  connectionText: {
-    fontSize: 11,
-  },
   noticeBanner: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
@@ -562,51 +432,6 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     lineHeight: 26,
-  },
-  messageRow: {
-    flexDirection: 'row',
-    marginVertical: 2,
-  },
-  messageRowMine: {
-    justifyContent: 'flex-end',
-  },
-  messageRowTheirs: {
-    justifyContent: 'flex-start',
-  },
-  bubble: {
-    maxWidth: '78%',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 18,
-    gap: 4,
-  },
-  mediaWrapper: {
-    gap: 4,
-  },
-  messageImage: {
-    width: 210,
-    height: 150,
-    borderRadius: 12,
-  },
-  mediaTag: {
-    fontSize: 11,
-  },
-  bubbleText: {
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  bubbleMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 6,
-  },
-  timestamp: {
-    fontSize: 11,
-  },
-  statusText: {
-    fontSize: 11,
-    fontWeight: '500',
   },
   previewBar: {
     flexDirection: 'row',

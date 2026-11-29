@@ -9,12 +9,26 @@ import {
 } from 'react-native';
 
 import { Avatar } from '@/components/chat/avatar';
+import { ConnectionStatusPill } from '@/components/chat/connection-status-pill';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useChat } from '@/context/chat-context';
 import { useTheme } from '@/hooks/use-theme';
 import { formatConversationTime } from '@/utils/format-time';
+
+function getRowBackgroundColor(isSelected, pressed, theme) {
+  if (isSelected) return theme.backgroundSelected;
+  if (pressed) return theme.backgroundElement;
+  return 'transparent';
+}
+
+function getPreviewText(conversation, lastMessage) {
+  if (conversation.isTyping) return 'typing...';
+  if (lastMessage?.text) return lastMessage.text;
+  if (lastMessage?.media) return 'Photo attachment';
+  return 'No messages yet';
+}
 
 export function ConversationList({ onSelectConversation, onOpenNewChat }) {
   const theme = useTheme();
@@ -37,26 +51,15 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
     const messages = messagesByConversation[item.id] ?? [];
     const lastMessage = messages[messages.length - 1];
     const isSelected = item.id === activeConversationId;
-    const previewText = item.isTyping
-      ? 'typing...'
-      : lastMessage?.text
-        ? lastMessage.text
-        : lastMessage?.media
-          ? 'Photo attachment'
-          : 'No messages yet';
+    const previewText = getPreviewText(item, lastMessage);
 
     return (
       <Pressable
         onPress={() => onSelectConversation(item)}
+        accessibilityRole="button"
         style={({ pressed }) => [
           styles.row,
-          {
-            backgroundColor: isSelected
-              ? theme.backgroundSelected
-              : pressed
-                ? theme.backgroundElement
-                : 'transparent',
-          },
+          { backgroundColor: getRowBackgroundColor(isSelected, pressed, theme) },
         ]}>
         <Avatar
           initials={item.participant.initials}
@@ -107,33 +110,15 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
           <ThemedText type="subtitle" style={styles.headerTitle}>
             Textify
           </ThemedText>
-          <Pressable
-            onPress={toggleConnectionStatus}
-            accessibilityLabel="Toggle online or offline mode"
-            style={[
-              styles.connectionPill,
-              { backgroundColor: theme.backgroundElement },
-            ]}>
-            <View
-              style={[
-                styles.connectionDot,
-                {
-                  backgroundColor:
-                    connectionStatus === 'connected' ? theme.online : theme.danger,
-                },
-              ]}
-            />
-            <ThemedText
-              type="small"
-              themeColor="textSecondary"
-              style={styles.connectionLabel}>
-              {connectionStatus === 'connected' ? 'Online' : 'Offline'}
-            </ThemedText>
-          </Pressable>
+          <ConnectionStatusPill
+            connectionStatus={connectionStatus}
+            onToggle={toggleConnectionStatus}
+          />
         </View>
 
         <Pressable
           onPress={onOpenNewChat}
+          accessibilityRole="button"
           accessibilityLabel="New chat"
           style={({ pressed }) => [
             styles.newChatButton,
@@ -163,6 +148,7 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
           </ThemedText>
           <Pressable
             onPress={() => refreshConversations()}
+            accessibilityRole="button"
             style={[styles.retryButton, { backgroundColor: theme.primary }]}>
             <ThemedText
               type="small"
@@ -192,7 +178,10 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
             style={[styles.searchInput, { color: theme.text }]}
           />
           {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery('')}>
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search">
               <SymbolView
                 name={{ ios: 'xmark.circle.fill', android: 'close', web: 'close' }}
                 size={16}
@@ -209,6 +198,7 @@ export function ConversationList({ onSelectConversation, onOpenNewChat }) {
               <Pressable
                 key={mode}
                 onPress={() => setFilterMode(mode)}
+                accessibilityRole="button"
                 style={[
                   styles.filterChip,
                   {
@@ -285,22 +275,6 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 24,
     lineHeight: 28,
-  },
-  connectionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  connectionDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  connectionLabel: {
-    fontSize: 11,
   },
   newChatButton: {
     width: 36,
