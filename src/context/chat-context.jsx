@@ -23,9 +23,27 @@ import {
   notifyIncomingMessage,
   requestNotificationPermission,
 } from '@/services/notifications';
+import { getInitials, pickAvatarColor } from '@/utils/user-display';
 
 const ChatContext = createContext(null);
 const POLL_INTERVAL_MS = 20000;
+
+let messageSequence = 0;
+function nextTempId(prefix) {
+  messageSequence += 1;
+  return `${prefix}-${Date.now()}-${messageSequence}`;
+}
+
+function mergeContacts(existing, incoming) {
+  const existingIds = new Set(existing.map((c) => c.id));
+  const merged = [...existing];
+  for (const contact of incoming) {
+    if (!existingIds.has(contact.id)) {
+      merged.push(contact);
+    }
+  }
+  return merged;
+}
 
 /**
  * Provides backend-ready chat state, AsyncStorage persistence, remote fetch,
@@ -42,10 +60,9 @@ export function ChatProvider({ children }) {
   const [lastOpenedConversationId, setLastOpenedConversationId] = useState(null);
   const [draftsByConversation, setDraftsByConversation] = useState({});
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'unread'
+  const [filterMode, setFilterMode] = useState('all');
 
-  // Network, lifecycle & permission states
-  const [connectionStatus, setConnectionStatus] = useState('connected'); // 'connected' | 'disconnected'
+  const [connectionStatus, setConnectionStatus] = useState('connected');
   const [isLoadingConversations, setIsLoadingConversations] = useState(true);
   const [isLoadingMessages] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -56,6 +73,26 @@ export function ChatProvider({ children }) {
   const activeConversationIdRef = useRef(activeConversationId);
   const appStateRef = useRef(appState);
   const connectionStatusRef = useRef(connectionStatus);
+  const timersRef = useRef(new Set());
+
+  const scheduleTimer = useCallback((fn, delayMs) => {
+    const id = setTimeout(() => {
+      timersRef.current.delete(id);
+      fn();
+    }, delayMs);
+    timersRef.current.add(id);
+    return id;
+  }, []);
+
+  useEffect(() => {
+    const activeTimers = timersRef.current;
+    return () => {
+      for (const id of activeTimers) {
+        clearTimeout(id);
+      }
+      activeTimers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
@@ -69,7 +106,15 @@ export function ChatProvider({ children }) {
     connectionStatusRef.current = connectionStatus;
   }, [connectionStatus]);
 
-  // Fetch remote contacts & merge new remote users without duplicating existing conversations
+  const updateMessage = useCallback((conversationId, messageId, updater) => {
+    setMessagesByConversation((prev) => ({
+      ...prev,
+      [conversationId]: (prev[conversationId] ?? []).map((msg) =>
+        msg.id === messageId ? updater(msg) : msg
+      ),
+    }));
+  }, []);
+
   const refreshConversations = useCallback(async ({ silent = false } = {}) => {
     if (connectionStatusRef.current === 'disconnected') {
       setError('You are offline. Reconnect to sync conversations.');
@@ -84,16 +129,7 @@ export function ChatProvider({ children }) {
 
     try {
       const remoteContacts = await fetchRemoteContacts();
-      setContacts((prev) => {
-        const existingIds = new Set(prev.map((c) => c.id));
-        const merged = [...prev];
-        for (const remote of remoteContacts) {
-          if (!existingIds.has(remote.id)) {
-            merged.push(remote);
-          }
-        }
-        return merged;
-      });
+      setContacts((prev) => mergeContacts(prev, remoteContacts));
     } catch (err) {
       setError(err?.message || 'Unable to sync remote conversations.');
     } finally {
@@ -101,33 +137,37 @@ export function ChatProvider({ children }) {
     }
   }, []);
 
-  // Hydrate persisted state from AsyncStorage on startup, then fetch remote data & request notifications
   useEffect(() => {
     let cancelled = false;
 
     async function bootstrap() {
-      const persisted = await loadPersistedChatState();
-      if (cancelled) return;
+      try {
+        const persisted = await loadPersistedChatState();
+        if (cancelled) return;
 
-      if (persisted.conversations) {
-        setConversations(persisted.conversations);
-      }
-      if (persisted.messagesByConversation) {
-        setMessagesByConversation(persisted.messagesByConversation);
-      }
-      if (persisted.draftsByConversation) {
-        setDraftsByConversation(persisted.draftsByConversation);
-      }
-      if (persisted.lastOpenedConversationId) {
-        setLastOpenedConversationId(persisted.lastOpenedConversationId);
-      }
+        if (persisted.conversations) setConversations(persisted.conversations);
+        if (persisted.messagesByConversation) {
+          setMessagesByConversation(persisted.messagesByConversation);
+        }
+        if (persisted.draftsByConversation) {
+          setDraftsByConversation(persisted.draftsByConversation);
+        }
+        if (persisted.lastOpenedConversationId) {
+          setLastOpenedConversationId(persisted.lastOpenedConversationId);
+        }
 
-      setIsHydrated(true);
-      await refreshConversations();
+        setIsHydrated(true);
+        await refreshConversations();
 
-      const perm = await requestNotificationPermission();
-      if (!cancelled) {
-        setNotificationPermission(perm.status);
+        const perm = await requestNotificationPermission();
+        if (!cancelled) {
+          setNotificationPermission(perm.status);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err?.message || 'Failed to initialize chat.');
+          setIsLoadingConversations(false);
+        }
       }
     }
 
@@ -137,28 +177,22 @@ export function ChatProvider({ children }) {
     };
   }, [refreshConversations]);
 
-  // Persist conversations, messages, and drafts whenever they change after hydration
   useEffect(() => {
-    if (!isHydrated) return;
-    persistConversations(conversations);
+    if (isHydrated) persistConversations(conversations);
   }, [conversations, isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated) return;
-    persistMessages(messagesByConversation);
+    if (isHydrated) persistMessages(messagesByConversation);
   }, [messagesByConversation, isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated) return;
-    persistDrafts(draftsByConversation);
+    if (isHydrated) persistDrafts(draftsByConversation);
   }, [draftsByConversation, isHydrated]);
 
-  // AppState listener: re-sync when returning to foreground
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       const wasBackground = /inactive|background/.test(appStateRef.current);
       setAppState(nextState);
-
       if (wasBackground && nextState === 'active') {
         refreshConversations({ silent: true });
       }
@@ -224,14 +258,13 @@ export function ChatProvider({ children }) {
         prev.map((c) => (c.id === conversationId ? { ...c, isTyping: true } : c))
       );
 
-      setTimeout(async () => {
-        const replyId = `msg-reply-${Date.now()}`;
+      scheduleTimer(() => {
         const replyText = `Got your message! Synced at ${new Date().toLocaleTimeString([], {
           hour: 'numeric',
           minute: '2-digit',
         })}.`;
         const replyMessage = {
-          id: replyId,
+          id: nextTempId('msg-reply'),
           conversationId,
           senderId: `participant-${conversationId}`,
           text: replyText,
@@ -258,7 +291,7 @@ export function ChatProvider({ children }) {
           )
         );
 
-        await notifyIncomingMessage({
+        notifyIncomingMessage({
           conversationId,
           senderName: participantName,
           text: replyText,
@@ -267,67 +300,47 @@ export function ChatProvider({ children }) {
         });
       }, 2200);
     },
-    [appendMessageDeduplicated]
+    [appendMessageDeduplicated, scheduleTimer]
   );
 
   const deliverMessage = useCallback(
     async (conversationId, messageId, mediaLocalUri, participantName) => {
       if (connectionStatusRef.current === 'disconnected') {
-        setMessagesByConversation((prev) => ({
-          ...prev,
-          [conversationId]: (prev[conversationId] ?? []).map((msg) =>
-            msg.id === messageId
-              ? {
-                  ...msg,
-                  status: 'failed',
-                  media: msg.media ? { ...msg.media, uploadStatus: 'failed' } : null,
-                }
-              : msg
-          ),
+        updateMessage(conversationId, messageId, (msg) => ({
+          ...msg,
+          status: 'failed',
+          media: msg.media ? { ...msg.media, uploadStatus: 'failed' } : null,
         }));
         return;
       }
 
-      let uploadedMedia = null;
-      if (mediaLocalUri) {
-        uploadedMedia = await uploadMediaAttachment(mediaLocalUri);
-      }
+      const uploadedMedia = mediaLocalUri
+        ? await uploadMediaAttachment(mediaLocalUri)
+        : null;
 
-      setMessagesByConversation((prev) => ({
-        ...prev,
-        [conversationId]: (prev[conversationId] ?? []).map((msg) =>
-          msg.id === messageId
-            ? {
-                ...msg,
-                status: 'sent',
-                media: msg.media
-                  ? {
-                      ...msg.media,
-                      remoteUrl: uploadedMedia?.remoteUrl ?? msg.media.remoteUrl,
-                      uploadStatus: 'uploaded',
-                    }
-                  : null,
-              }
-            : msg
-        ),
+      updateMessage(conversationId, messageId, (msg) => ({
+        ...msg,
+        status: 'sent',
+        media: msg.media
+          ? {
+              ...msg.media,
+              remoteUrl: uploadedMedia?.remoteUrl ?? msg.media.remoteUrl,
+              uploadStatus: 'uploaded',
+            }
+          : null,
       }));
 
-      setTimeout(() => {
-        setMessagesByConversation((prev) => ({
-          ...prev,
-          [conversationId]: (prev[conversationId] ?? []).map((msg) =>
-            msg.id === messageId && msg.status === 'sent'
-              ? { ...msg, status: 'delivered' }
-              : msg
-          ),
-        }));
+      scheduleTimer(() => {
+        updateMessage(conversationId, messageId, (msg) =>
+          msg.status === 'sent' ? { ...msg, status: 'delivered' } : msg
+        );
       }, 500);
 
       if (participantName) {
         simulateIncomingReply(conversationId, participantName);
       }
     },
-    [simulateIncomingReply]
+    [scheduleTimer, simulateIncomingReply, updateMessage]
   );
 
   const sendMessage = useCallback(
@@ -335,7 +348,7 @@ export function ChatProvider({ children }) {
       const text = rawText.trim();
       if ((!text && !mediaAttachment) || !conversationId) return null;
 
-      const tempId = `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const tempId = nextTempId('msg');
       const timestamp = new Date().toISOString();
 
       const optimisticMessage = {
@@ -382,17 +395,10 @@ export function ChatProvider({ children }) {
       );
       if (!targetMsg) return;
 
-      setMessagesByConversation((prev) => ({
-        ...prev,
-        [conversationId]: (prev[conversationId] ?? []).map((msg) =>
-          msg.id === messageId
-            ? {
-                ...msg,
-                status: 'sending',
-                media: msg.media ? { ...msg.media, uploadStatus: 'uploading' } : null,
-              }
-            : msg
-        ),
+      updateMessage(conversationId, messageId, (msg) => ({
+        ...msg,
+        status: 'sending',
+        media: msg.media ? { ...msg.media, uploadStatus: 'uploading' } : null,
       }));
 
       const targetConv = conversations.find((c) => c.id === conversationId);
@@ -403,7 +409,7 @@ export function ChatProvider({ children }) {
         targetConv?.participant?.name
       );
     },
-    [conversations, deliverMessage, messagesByConversation]
+    [conversations, deliverMessage, messagesByConversation, updateMessage]
   );
 
   const toggleConnectionStatus = useCallback(() => {
@@ -419,36 +425,27 @@ export function ChatProvider({ children }) {
 
   const createConversation = useCallback(
     (participantInput) => {
+      const normalizedName = participantInput.name.trim();
       const existing = conversations.find(
         (c) =>
           c.participant.id === participantInput.id ||
-          c.participant.name.toLowerCase() === participantInput.name.trim().toLowerCase()
+          c.participant.name.toLowerCase() === normalizedName.toLowerCase()
       );
       if (existing) {
         selectConversation(existing.id);
         return existing;
       }
 
-      const name = participantInput.name.trim();
-      const parts = name.split(/\s+/);
-      const initials =
-        parts.length >= 2
-          ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-          : name.slice(0, 2).toUpperCase();
-
-      const palette = ['#0EA5E9', '#8B5CF6', '#10B981', '#F59E0B', '#EC4899'];
-      const avatarColor =
-        participantInput.avatarColor ?? palette[name.length % palette.length];
-
       const newConv = {
-        id: `conv-${Date.now()}`,
+        id: nextTempId('conv'),
         participant: {
-          id: participantInput.id ?? `user-${Date.now()}`,
-          name,
+          id: participantInput.id ?? nextTempId('user'),
+          name: normalizedName,
           handle:
-            participantInput.handle ?? `@${name.toLowerCase().replace(/\s+/g, '')}`,
-          initials,
-          avatarColor,
+            participantInput.handle ??
+            `@${normalizedName.toLowerCase().replace(/\s+/g, '')}`,
+          initials: getInitials(normalizedName),
+          avatarColor: participantInput.avatarColor ?? pickAvatarColor(normalizedName),
           status: participantInput.status ?? 'online',
           lastSeen: participantInput.lastSeen ?? 'Active now',
         },

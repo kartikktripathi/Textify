@@ -28,11 +28,13 @@ function NotificationNavigationListener() {
       });
     };
 
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) {
-        navigateFromResponse(response);
-      }
-    });
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (response) {
+          navigateFromResponse(response);
+        }
+      })
+      .catch(() => {});
 
     const subscription = Notifications.addNotificationResponseReceivedListener(
       navigateFromResponse
