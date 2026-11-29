@@ -1,12 +1,17 @@
 {
   "expo": {
     "name": "Textify",
-    "slug": "Textify",
+    "slug": "textify",
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "textify",
     "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.textify.app"
+    },
     "android": {
+      "package": "com.textify.app",
+      "versionCode": 1,
       "predictiveBackGestureEnabled": false
     },
     "web": {

@@ -1,55 +1,96 @@
-# Welcome to your Expo app 👋
+# Textify
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A cross-platform mobile chat application built with **React Native**, **Expo**, and **Expo Router** (JavaScript). Designed with a clean, backend-ready state layer, local persistence, media attachments, and local notifications.
 
-## Get started
+## Features
 
-1. Install dependencies
+- **Conversations & Search**: Filter by `All` / `Unread`, search by name, handle, or message text, and start new chats from synced contacts or custom names.
+- **Responsive Navigation**: Stack navigation (`src/screens/`) on mobile and a two-pane split layout on tablets/web.
+- **Remote Sync & Local Persistence**:
+  - Fetches remote contacts from JSONPlaceholder (`src/services/chat-api.js`) with loading indicators, pull-to-refresh, and error/retry handling.
+  - Persists conversations, messages, drafts, and the last-opened chat in `AsyncStorage` using `JSON.stringify` / `JSON.parse`.
+- **Real-Time Message Lifecycle**:
+  - Optimistic UI tracking `Sending...` → `Sent` → `Delivered` → `Failed · Tap to retry`.
+  - `AppState`-aware polling and reconnect re-sync with message deduplication.
+  - Interactive **Online / Offline** toggle pill to test offline failures and retry flows.
+- **Camera & Gallery Media**:
+  - Requests camera and photo library permissions before launching `expo-image-picker`, with graceful fallback notices and a Settings link if denied.
+  - Displays a local media preview bar before sending and distinguishes temporary local URIs from synced remote references.
+- **Local Notifications & Deep-Linking**:
+  - Requests notification permissions on startup and schedules local alerts for incoming replies only when the user is not already viewing that conversation.
+  - Tapping a notification navigates directly to the corresponding chat screen.
+- **Light & Dark Mode**: Automatic theme support via `src/constants/theme.js`.
+
+## Project Structure
+
+```text
+src/
+├── app/                    # Expo Router routes (_layout.jsx, index.jsx, chat/[id].jsx)
+├── screens/                # Screen components (conversations-screen.jsx, chat-screen.jsx)
+├── components/
+│   ├── chat/               # Chat UI (conversation-list, chat-room, message-bubble, avatar, etc.)
+│   ├── themed-text.jsx
+│   └── themed-view.jsx
+├── context/
+│   └── chat-context.jsx    # Backend-ready state, AsyncStorage sync, polling, lifecycle
+├── services/
+│   ├── chat-api.js         # Remote fetch, media upload helper, AsyncStorage helpers
+│   ├── chat-data.json      # Initial sample users, conversations, and messages
+│   └── notifications.js    # Local notification permissions & alert scheduling
+├── hooks/                  # Theme & color-scheme hooks
+├── constants/theme.js      # Light/dark color tokens & spacing
+└── utils/                  # Time formatting & user display helpers
+```
+
+## Getting Started
+
+1. **Install dependencies**
 
    ```bash
    npm install
    ```
 
-2. Start the app
+2. **Start the development server**
 
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+   From the Expo CLI menu, press `a` for Android, `i` for iOS, or `w` for Web.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Building an Android APK on Expo.dev (EAS Build)
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+The project is pre-configured with [`eas.json`](./eas.json) (`preview` profile builds an installable `.apk`) and `android.package` (`com.textify.app`) in [`app.json`](./app.json).
 
-## Get a fresh project
+1. **Install EAS CLI and log in**
 
-When you're ready, run:
+   ```bash
+   npm install -g eas-cli
+   eas login
+   ```
 
-```bash
-npm run reset-project
-```
+2. **Link the project to your Expo.dev account** (first time only)
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+   ```bash
+   eas init
+   ```
 
-### Other setup steps
+3. **Build the Android APK**
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
+   ```bash
+   npm run build:apk
+   ```
 
-## Learn more
+   *(Equivalent to `eas build -p android --profile preview`.)*
 
-To learn more about developing your project with Expo, look at the following resources:
+   Once the cloud build finishes on [expo.dev](https://expo.dev), download or scan the QR code to install the `.apk` directly on an Android device.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+4. **Build a Play Store App Bundle (`.aab`)**
 
-## Join the community
+   ```bash
+   npm run build:android
+   ```
 
-Join our community of developers creating universal apps.
+## Connecting a Custom Backend
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+All API, storage, and real-time sync logic is isolated in [`src/services/chat-api.js`](./src/services/chat-api.js) and [`src/context/chat-context.jsx`](./src/context/chat-context.jsx). To connect your own REST API or WebSocket server, replace `fetchRemoteContacts`, `uploadMediaAttachment`, and the simulated delivery/reply handlers in `ChatContext` without modifying any UI screens or components.
