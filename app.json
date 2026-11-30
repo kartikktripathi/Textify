@@ -12,7 +12,10 @@
     "android": {
       "package": "com.textify.app",
       "versionCode": 1,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "output": "server"
@@ -36,6 +39,17 @@
     ],
     "experiments": {
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "94123c88-ce69-43bf-a465-68ab546a7d31"
+      }
+    },
+    "owner": "kartikktripathi"
   }
 }
